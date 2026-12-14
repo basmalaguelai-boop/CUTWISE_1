@@ -13,6 +13,14 @@ export default {
   			sm: 'calc(var(--radius) - 4px)'
   		},
   		colors: {
+  			ink: '#16150F',
+  			paper: '#F6F4F0',
+  			signal: {
+  				DEFAULT: '#E8541E',
+  				50: '#FDF1EC',
+  				100: '#FADFD3'
+  			},
+  			steel: '#3A4750',
   			background: 'hsl(var(--background))',
   			foreground: 'hsl(var(--foreground))',
   			card: {

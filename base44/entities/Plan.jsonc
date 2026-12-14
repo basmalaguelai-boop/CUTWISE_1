@@ -1,0 +1,143 @@
+{
+  "name": "Plan",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "draft",
+        "committed"
+      ],
+      "enumColors": [
+        "yellow",
+        "green"
+      ],
+      "default": "draft"
+    },
+    "order_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "kerf": {
+      "type": "number"
+    },
+    "min_offcut": {
+      "type": "number"
+    },
+    "use_remnants": {
+      "type": "boolean"
+    },
+    "plan_data": {
+      "type": "string"
+    },
+    "baseline_data": {
+      "type": "string"
+    },
+    "bars_used": {
+      "type": "number"
+    },
+    "baseline_bars": {
+      "type": "number"
+    },
+    "cost": {
+      "type": "number"
+    },
+    "baseline_cost": {
+      "type": "number"
+    },
+    "yield_pct": {
+      "type": "number"
+    },
+    "baseline_yield_pct": {
+      "type": "number"
+    },
+    "offcut_mm": {
+      "type": "number"
+    },
+    "baseline_offcut_mm": {
+      "type": "number"
+    },
+    "purchased_mm": {
+      "type": "number"
+    },
+    "baseline_purchased_mm": {
+      "type": "number"
+    },
+    "keepable_offcuts": {
+      "type": "number"
+    },
+    "solver_ms": {
+      "type": "number"
+    },
+    "piece_count": {
+      "type": "number"
+    }
+  },
+  "required": [
+    "name",
+    "plan_data"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    }
+  }
+}

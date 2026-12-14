@@ -1,0 +1,87 @@
+{
+  "name": "Stock",
+  "type": "object",
+  "properties": {
+    "material": {
+      "type": "string",
+      "description": "Material and profile, e.g. Aluminium 6061 \u00b7 25\u00d725"
+    },
+    "length": {
+      "type": "number",
+      "description": "Bar length in mm"
+    },
+    "quantity": {
+      "type": "number",
+      "description": "Bars in stock"
+    },
+    "price_per_unit": {
+      "type": "number",
+      "description": "Price per bar"
+    },
+    "location": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "material",
+    "length"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    }
+  }
+}

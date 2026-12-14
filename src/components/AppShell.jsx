@@ -8,7 +8,7 @@ import WelcomeDialog from "@/components/WelcomeDialog";
 const NAV = [
   { to: "/stock", label: "Stock", n: 1, exact: false },
   { to: "/orders", label: "Orders", n: 2, exact: false },
-  { to: "/", label: "Plan cuts", n: 3, exact: true },
+  { to: "/planner", label: "Plan cuts", n: 3, exact: false },
   { to: "/remnants", label: "Offcuts", n: 4, exact: false },
   { to: "/plans", label: "History", n: 5, exact: false },
 ];
@@ -17,7 +17,6 @@ const NAV = [
 const TOOLS = [{ to: "/buy", label: "Buy & cut", icon: ShoppingCart }];
 
 function isActive(pathname, item) {
-  if (item.exact) return pathname === "/";
   return pathname === item.to || pathname.startsWith(`${item.to}/`);
 }
 

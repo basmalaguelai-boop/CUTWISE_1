@@ -45,7 +45,7 @@ function HistoryPage() {
           message="Run the optimizer and the cutting plan lands here, with its savings against cutting each order on its own."
         >
           <Button asChild size="sm" className="rounded-[2px] bg-ink text-paper hover:bg-ink/90">
-            <Link to="/">Plan some cuts</Link>
+            <Link to="/planner">Plan some cuts</Link>
           </Button>
         </EmptyState>
       ) : (

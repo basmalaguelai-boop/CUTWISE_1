@@ -7,14 +7,14 @@ import { cn } from "@/lib/utils";
 const STEPS = [
   { n: 1, label: "Add stock", to: "/stock" },
   { n: 2, label: "Add orders", to: "/orders" },
-  { n: 3, label: "Run the optimizer", to: "/" },
+  { n: 3, label: "Run the optimizer", to: "/planner" },
   { n: 4, label: "Confirm", to: "/plans" },
 ];
 
 function currentStep(pathname) {
   if (pathname === "/stock") return 1;
   if (pathname === "/orders") return 2;
-  if (pathname === "/") return 3;
+  if (pathname === "/planner") return 3;
   if (pathname.startsWith("/plans/")) return 4;
   return 0;
 }

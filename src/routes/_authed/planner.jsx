@@ -20,7 +20,7 @@ import { mm } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import useSafeLoad from "@/hooks/useSafeLoad";
 
-export const Route = createFileRoute("/_authed/")({
+export const Route = createFileRoute("/_authed/planner")({
   component: PlanCutsPage,
   head: () => ({ meta: [{ title: "Plan cuts · CUTWISE" }] }),
 });

@@ -301,7 +301,7 @@ function OrdersPage() {
             variant="ghost"
             size="sm"
             className="rounded-[2px] text-[11px] text-muted-foreground hover:text-ink"
-            onClick={() => navigate({ to: "/" })}
+            onClick={() => navigate({ to: "/planner" })}
           >
             Next: plan the cuts
           </Button>

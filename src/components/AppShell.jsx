@@ -1,5 +1,5 @@
 import { Link, useLocation } from "@tanstack/react-router";
-import { LogOut } from "lucide-react";
+import { LogOut, ShoppingCart } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import { cn } from "@/lib/utils";
 import ProgressStrip from "@/components/ProgressStrip";
@@ -12,6 +12,9 @@ const NAV = [
   { to: "/remnants", label: "Offcuts", n: 4, exact: false },
   { to: "/plans", label: "History", n: 5, exact: false },
 ];
+
+// Not part of the numbered flow: used before anything is bought.
+const TOOLS = [{ to: "/buy", label: "Buy & cut", icon: ShoppingCart }];
 
 function isActive(pathname, item) {
   if (item.exact) return pathname === "/";
@@ -67,6 +70,39 @@ function NavLinks({ pathname, onNavigate }) {
           </Link>
         );
       })}
+
+      <div className="my-3 h-px bg-paper/10" />
+
+      {TOOLS.map((item) => {
+        const active = isActive(pathname, item);
+        const Icon = item.icon;
+        return (
+          <Link
+            key={item.to}
+            to={item.to}
+            onClick={onNavigate}
+            className={cn(
+              "group flex items-center gap-3 rounded-[2px] px-3 py-2.5 text-sm transition-colors",
+              active
+                ? "bg-paper/10 text-paper"
+                : "text-paper/55 hover:bg-paper/5 hover:text-paper/90",
+            )}
+          >
+            <span
+              className={cn(
+                "flex h-5 w-5 shrink-0 items-center justify-center rounded-[2px] border transition-colors",
+                active
+                  ? "border-signal bg-signal text-white"
+                  : "border-paper/20 text-paper/45 group-hover:border-paper/40 group-hover:text-paper/70",
+              )}
+            >
+              <Icon className="h-3 w-3" strokeWidth={2} />
+            </span>
+            <span className="tracking-tight">{item.label}</span>
+            {active && <span className="ml-auto h-1 w-1 rounded-full bg-signal" />}
+          </Link>
+        );
+      })}
     </nav>
   );
 }
@@ -116,7 +152,7 @@ export default function AppShell({ children }) {
               </button>
             </div>
             <div className="-mx-1 mt-3 flex gap-1 overflow-x-auto pb-0.5">
-              {NAV.map((item) => {
+              {[...NAV, ...TOOLS].map((item) => {
                 const active = isActive(pathname, item);
                 return (
                   <Link
@@ -127,7 +163,7 @@ export default function AppShell({ children }) {
                       active ? "bg-paper/12 text-paper" : "text-paper/45",
                     )}
                   >
-                    {item.n} {item.label}
+                    {item.n ? `${item.n} ${item.label}` : item.label}
                   </Link>
                 );
               })}

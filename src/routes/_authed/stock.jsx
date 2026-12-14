@@ -1,6 +1,6 @@
-import { useCallback, useMemo } from "react";
-import { createFileRoute } from "@tanstack/react-router";
-import { Boxes, Loader2, Trash2 } from "lucide-react";
+import { useCallback, useMemo, useState } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { ArrowRight, Boxes, Loader2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import PageHeader from "@/components/PageHeader";
 import StatTile from "@/components/StatTile";
@@ -8,10 +8,12 @@ import EmptyState from "@/components/EmptyState";
 import ErrorState from "@/components/ErrorState";
 import DemoWorkshopButton from "@/components/DemoWorkshopButton";
 import StockForm from "@/components/stock/StockForm";
-import { Input } from "@/components/ui/input";
+import StockFilters from "@/components/stock/StockFilters";
+import StockMaterialCard from "@/components/stock/StockMaterialCard";
 import { Button } from "@/components/ui/button";
 import { base44 } from "@/api/base44Client";
 import { mm, money } from "@/lib/format";
+import { levelOf, LOW_STOCK } from "@/lib/stockLevels";
 import useSafeLoad from "@/hooks/useSafeLoad";
 
 export const Route = createFileRoute("/_authed/stock")({
@@ -34,19 +36,69 @@ function StockPage() {
   const { data, loading, error, reload } = useSafeLoad(loader);
   const items = data || [];
 
-  const materials = useMemo(
-    () => [...new Set(items.map((item) => item.material))].filter(Boolean),
+  const [query, setQuery] = useState("");
+  const [material, setMaterial] = useState("all");
+  const [onlyAlerts, setOnlyAlerts] = useState(false);
+
+  const groups = useMemo(() => {
+    const map = new Map();
+    for (const item of items) {
+      const key = item.material || "Unnamed material";
+      if (!map.has(key)) {
+        map.set(key, { material: key, rows: [], bars: 0, value: 0, out: 0, low: 0, alert: false });
+      }
+      const group = map.get(key);
+      const qty = Number(item.quantity || 0);
+      group.rows.push(item);
+      group.bars += qty;
+      group.value += qty * Number(item.price_per_unit || 0);
+      const level = levelOf(qty);
+      if (level === "out") group.out += 1;
+      if (level === "low") group.low += 1;
+    }
+    for (const group of map.values()) {
+      group.rows.sort((a, b) => Number(b.length || 0) - Number(a.length || 0));
+      group.alert = group.out > 0 || group.low > 0;
+    }
+    return [...map.values()].sort((a, b) => a.material.localeCompare(b.material));
+  }, [items]);
+
+  const materials = groups.map((group) => group.material);
+
+  const totals = useMemo(
+    () =>
+      items.reduce(
+        (acc, item) => {
+          const qty = Number(item.quantity || 0);
+          acc.bars += qty;
+          acc.length += qty * Number(item.length || 0);
+          acc.value += qty * Number(item.price_per_unit || 0);
+          return acc;
+        },
+        { bars: 0, length: 0, value: 0 },
+      ),
     [items],
   );
-  const totalBars = items.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
-  const totalMm = items.reduce(
-    (sum, item) => sum + Number(item.quantity || 0) * Number(item.length || 0),
-    0,
+
+  const alertLines = useMemo(
+    () => items.filter((item) => levelOf(item.quantity) !== "ok"),
+    [items],
   );
-  const totalValue = items.reduce(
-    (sum, item) => sum + Number(item.quantity || 0) * Number(item.price_per_unit || 0),
-    0,
-  );
+  const outCount = alertLines.filter((item) => levelOf(item.quantity) === "out").length;
+  const lowCount = alertLines.length - outCount;
+
+  const visible = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return groups.filter((group) => {
+      if (onlyAlerts && !group.alert) return false;
+      if (material !== "all" && group.material !== material) return false;
+      if (!needle) return true;
+      return (
+        group.material.toLowerCase().includes(needle) ||
+        group.rows.some((row) => (row.location || "").toLowerCase().includes(needle))
+      );
+    });
+  }, [groups, query, material, onlyAlerts]);
 
   async function saveQuantity(item, value) {
     const quantity = Math.max(0, Math.round(Number(value) || 0));
@@ -65,9 +117,19 @@ function StockPage() {
     <div>
       <PageHeader
         eyebrow="Step 1 · Stock"
-        title="What's on the rack"
-        description="Tell us what you have: the bars and sheets in the workshop, with their length, count and price. The optimizer picks the shortest bar that fits before it buys a longer one."
-        actions={<DemoWorkshopButton onLoaded={reload} label="Sample workshop" />}
+        title="Your store"
+        description="Every bar you keep, grouped by material. Anything at three bars or fewer is flagged before a job runs out mid-cut."
+        actions={
+          <>
+            <DemoWorkshopButton onLoaded={reload} label="Sample workshop" />
+            <Button asChild size="sm" variant="outline" className="rounded-[2px]">
+              <Link to="/buy">
+                Which bar to buy
+                <ArrowRight className="ml-1.5 h-3.5 w-3.5" strokeWidth={2.5} />
+              </Link>
+            </Button>
+          </>
+        }
       />
 
       {loading && !data ? (
@@ -79,11 +141,47 @@ function StockPage() {
       ) : (
         <>
           <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <StatTile label="Bars on hand" value={mm(totalBars)} unit="bars" emphasis />
-            <StatTile label="Total length" value={mm(totalMm)} unit="mm" />
-            <StatTile label="Rack value" value={money(totalValue)} unit="AED" />
-            <StatTile label="Stock types" value={mm(items.length)} unit="rows" />
+            <StatTile label="Bars on hand" value={mm(totals.bars)} unit="bars" emphasis />
+            <StatTile label="Total length" value={mm(totals.length)} unit="mm" />
+            <StatTile label="Rack value" value={money(totals.value)} unit="AED" />
+            <StatTile
+              label="Needs reorder"
+              value={mm(alertLines.length)}
+              unit="lines"
+              hint={`${outCount} out · ${lowCount} low`}
+            />
           </div>
+
+          {alertLines.length > 0 && (
+            <div className="mb-5 flex flex-wrap items-center gap-3 rounded-[2px] border border-signal/40 bg-signal-50 px-4 py-3">
+              <TriangleAlert className="h-4 w-4 shrink-0 text-signal" strokeWidth={2} />
+              <div className="min-w-0 flex-1 text-xs leading-relaxed text-ink">
+                {outCount > 0 && (
+                  <span>
+                    <strong className="num">{outCount}</strong>{" "}
+                    {outCount === 1 ? "line is" : "lines are"} out of stock
+                  </span>
+                )}
+                {outCount > 0 && lowCount > 0 && <span className="text-muted-foreground"> · </span>}
+                {lowCount > 0 && (
+                  <span>
+                    <strong className="num">{lowCount}</strong> running low ({LOW_STOCK} bars or
+                    fewer)
+                  </span>
+                )}
+              </div>
+              {!onlyAlerts && (
+                <button
+                  type="button"
+                  onClick={() => setOnlyAlerts(true)}
+                  className="microlabel flex shrink-0 items-center gap-1 text-ink transition-colors hover:text-signal"
+                >
+                  Show them
+                  <ArrowRight className="h-3 w-3" strokeWidth={2.5} />
+                </button>
+              )}
+            </div>
+          )}
 
           <div id="stock-form" className="mb-5">
             <StockForm materials={materials} onSaved={reload} />
@@ -105,59 +203,49 @@ function StockPage() {
               <DemoWorkshopButton onLoaded={reload} label="Try with sample workshop" />
             </EmptyState>
           ) : (
-            <div className="overflow-hidden rounded-[2px] border border-border bg-card">
-              <div className="hidden grid-cols-[minmax(0,1fr)_100px_88px_100px_100px_minmax(0,120px)_32px] gap-3 border-b border-border px-4 py-2 md:grid">
-                <span className="microlabel text-muted-foreground">Material</span>
-                <span className="microlabel text-right text-muted-foreground">Length</span>
-                <span className="microlabel text-right text-muted-foreground">Bars</span>
-                <span className="microlabel text-right text-muted-foreground">Price</span>
-                <span className="microlabel text-right text-muted-foreground">Value</span>
-                <span className="microlabel text-muted-foreground">Location</span>
-                <span />
-              </div>
+            <>
+              <StockFilters
+                query={query}
+                onQuery={setQuery}
+                materials={materials}
+                material={material}
+                onMaterial={setMaterial}
+                onlyAlerts={onlyAlerts}
+                onOnlyAlerts={setOnlyAlerts}
+                alertCount={alertLines.length}
+              />
 
-              {items.map((item) => (
-                <div
-                  key={item.id}
-                  className="grid grid-cols-[minmax(0,1fr)_64px_28px] items-center gap-3 border-b border-border px-4 py-2.5 last:border-b-0 md:grid-cols-[minmax(0,1fr)_100px_88px_100px_100px_minmax(0,120px)_32px]"
-                >
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-medium text-ink">{item.material}</div>
-                    <div className="num text-[10px] uppercase tracking-wider text-muted-foreground md:hidden">
-                      {item.length} mm · {money(item.price_per_unit)} per bar
-                    </div>
-                  </div>
-                  <div className="num hidden text-right text-[12px] text-muted-foreground md:block">
-                    {mm(item.length)}
-                  </div>
-                  <div className="flex items-center justify-end">
-                    <Input
-                      defaultValue={item.quantity ?? 0}
-                      onBlur={(event) => saveQuantity(item, event.target.value)}
-                      inputMode="numeric"
-                      className="num h-8 w-16 rounded-[2px] text-right text-xs"
-                    />
-                  </div>
-                  <div className="num hidden text-right text-[12px] text-muted-foreground md:block">
-                    {money(item.price_per_unit)}
-                  </div>
-                  <div className="num hidden text-right text-[12px] text-ink md:block">
-                    {money(Number(item.quantity || 0) * Number(item.price_per_unit || 0))}
-                  </div>
-                  <div className="hidden truncate text-[11px] text-muted-foreground md:block">
-                    {item.location || "—"}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => remove(item)}
-                    className="justify-self-end text-muted-foreground transition-colors hover:text-destructive"
-                    aria-label="Delete stock"
+              {!visible.length ? (
+                <div className="rounded-[2px] border border-border bg-card px-4 py-10 text-center">
+                  <p className="text-sm text-muted-foreground">
+                    Nothing matches that filter.
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="mt-3 rounded-[2px]"
+                    onClick={() => {
+                      setQuery("");
+                      setMaterial("all");
+                      setOnlyAlerts(false);
+                    }}
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                    Clear filters
+                  </Button>
                 </div>
-              ))}
-            </div>
+              ) : (
+                <div className="grid gap-3 xl:grid-cols-2">
+                  {visible.map((group) => (
+                    <StockMaterialCard
+                      key={group.material}
+                      group={group}
+                      onQuantity={saveQuantity}
+                      onRemove={remove}
+                    />
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </>
       )}

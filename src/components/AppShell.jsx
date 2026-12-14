@@ -1,14 +1,16 @@
 import { Link, useLocation } from "@tanstack/react-router";
-import { Boxes, ClipboardList, Crosshair, LayoutList, LogOut, Recycle } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import { cn } from "@/lib/utils";
+import ProgressStrip from "@/components/ProgressStrip";
+import WelcomeDialog from "@/components/WelcomeDialog";
 
 const NAV = [
-  { to: "/", label: "Planner", icon: Crosshair, exact: true },
-  { to: "/orders", label: "Orders", icon: ClipboardList },
-  { to: "/stock", label: "Stock", icon: Boxes },
-  { to: "/remnants", label: "Remnants", icon: Recycle },
-  { to: "/plans", label: "Plans", icon: LayoutList },
+  { to: "/stock", label: "Stock", n: 1, exact: false },
+  { to: "/orders", label: "Orders", n: 2, exact: false },
+  { to: "/", label: "Plan cuts", n: 3, exact: true },
+  { to: "/remnants", label: "Offcuts", n: 4, exact: false },
+  { to: "/plans", label: "History", n: 5, exact: false },
 ];
 
 function isActive(pathname, item) {
@@ -27,7 +29,7 @@ function Brand() {
         <div className="font-mono text-[15px] font-semibold tracking-[0.26em] text-paper">
           CUTWISE
         </div>
-        <div className="microlabel mt-1 text-paper/40">Cut &amp; remnant studio</div>
+        <div className="microlabel mt-1 text-paper/40">Cut &amp; offcut studio</div>
       </div>
     </div>
   );
@@ -38,7 +40,6 @@ function NavLinks({ pathname, onNavigate }) {
     <nav className="flex flex-col gap-0.5">
       {NAV.map((item) => {
         const active = isActive(pathname, item);
-        const Icon = item.icon;
         return (
           <Link
             key={item.to}
@@ -51,13 +52,16 @@ function NavLinks({ pathname, onNavigate }) {
                 : "text-paper/55 hover:bg-paper/5 hover:text-paper/90",
             )}
           >
-            <Icon
+            <span
               className={cn(
-                "h-4 w-4 shrink-0 transition-colors",
-                active ? "text-signal" : "text-paper/40 group-hover:text-paper/70",
+                "num flex h-5 w-5 shrink-0 items-center justify-center rounded-[2px] border text-[10px] font-semibold transition-colors",
+                active
+                  ? "border-signal bg-signal text-white"
+                  : "border-paper/20 text-paper/45 group-hover:border-paper/40 group-hover:text-paper/70",
               )}
-              strokeWidth={1.75}
-            />
+            >
+              {item.n}
+            </span>
             <span className="tracking-tight">{item.label}</span>
             {active && <span className="ml-auto h-1 w-1 rounded-full bg-signal" />}
           </Link>
@@ -73,6 +77,7 @@ export default function AppShell({ children }) {
 
   return (
     <div className="min-h-screen bg-background">
+      <WelcomeDialog />
       <div className="mx-auto flex w-full max-w-[1680px]">
         <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col justify-between border-r border-ink/60 bg-ink px-4 py-6 lg:flex">
           <div>
@@ -83,7 +88,9 @@ export default function AppShell({ children }) {
           </div>
           <div className="border-t border-paper/10 pt-4">
             <div className="microlabel mb-1 text-paper/35">Workspace</div>
-            <div className="truncate text-xs text-paper/70">{user?.full_name || user?.email || "Workshop"}</div>
+            <div className="truncate text-xs text-paper/70">
+              {user?.full_name || user?.email || "Workshop"}
+            </div>
             <button
               type="button"
               onClick={() => logout()}
@@ -120,12 +127,14 @@ export default function AppShell({ children }) {
                       active ? "bg-paper/12 text-paper" : "text-paper/45",
                     )}
                   >
-                    {item.label}
+                    {item.n} {item.label}
                   </Link>
                 );
               })}
             </div>
           </header>
+
+          <ProgressStrip />
 
           <div className="px-4 py-6 sm:px-6 lg:px-10 lg:py-9">{children}</div>
         </main>

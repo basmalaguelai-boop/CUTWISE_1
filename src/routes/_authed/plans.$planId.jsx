@@ -1,13 +1,18 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
 import { ArrowLeftRight, CheckCircle2, Loader2, TriangleAlert } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import StatTile from "@/components/StatTile";
 import PlanGroups from "@/components/PlanGroups";
+import PlanSummary from "@/components/PlanSummary";
 import ConfirmPlanDialog from "@/components/ConfirmPlanDialog";
+import ErrorState from "@/components/ErrorState";
 import { Button } from "@/components/ui/button";
 import { base44 } from "@/api/base44Client";
+import { getPlanLayout } from "@/lib/server-fns";
 import { dateTime, mm, money } from "@/lib/format";
+import useSafeLoad from "@/hooks/useSafeLoad";
 
 export const Route = createFileRoute("/_authed/plans/$planId")({
   component: PlanDetailPage,
@@ -16,34 +21,37 @@ export const Route = createFileRoute("/_authed/plans/$planId")({
 
 function PlanDetailPage() {
   const { planId } = Route.useParams();
-  const [plan, setPlan] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [missing, setMissing] = useState(false);
+  const layoutFn = useServerFn(getPlanLayout);
 
-  const load = useCallback(async () => {
+  // The record is light; the bars and cuts are fetched only when a plan is opened.
+  const loader = useCallback(async () => {
+    let plan = null;
     try {
-      setPlan(await base44.entities.Plan.get(planId));
-    } catch (error) {
-      setMissing(true);
-    } finally {
-      setLoading(false);
+      plan = await base44.entities.Plan.get(planId);
+    } catch (err) {
+      const status = err?.status || err?.response?.status;
+      if (status === 404) return { plan: null, layout: null, layoutError: null };
+      throw err;
     }
-  }, [planId]);
+    if (!plan) return { plan: null, layout: null, layoutError: null };
 
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  const payload = useMemo(() => {
-    if (!plan?.plan_data) return null;
-    try {
-      return JSON.parse(plan.plan_data);
-    } catch (error) {
-      return null;
+    let layout = null;
+    let layoutError = null;
+    if (plan.plan_file_url) {
+      try {
+        layout = await layoutFn({ data: { plan_id: planId } });
+      } catch (err) {
+        layoutError = err?.message || "The stored layout could not be read.";
+      }
+    } else {
+      layoutError = "This plan has no stored layout. Run the optimizer again to rebuild it.";
     }
-  }, [plan]);
+    return { plan, layout, layoutError };
+  }, [planId, layoutFn]);
 
-  if (loading) {
+  const { data, loading, error, reload } = useSafeLoad(loader, [planId]);
+
+  if (loading && !data) {
     return (
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
         <Loader2 className="h-4 w-4 animate-spin" /> Loading plan…
@@ -51,25 +59,29 @@ function PlanDetailPage() {
     );
   }
 
-  if (missing || !plan) {
+  if (error) {
+    return <ErrorState title="This plan could not load" message={error} onRetry={reload} />;
+  }
+
+  if (!data?.plan) {
     return (
       <div className="rounded-[2px] border border-dashed border-border bg-card px-6 py-14 text-center">
         <h2 className="text-base font-semibold text-ink">Plan not found</h2>
         <p className="mt-1.5 text-sm text-muted-foreground">
-          It may have been deleted. Run the optimizer again from the planner.
+          It may have been deleted. Run the optimizer again from Plan cuts.
         </p>
         <Button asChild variant="outline" size="sm" className="mt-5 rounded-[2px]">
-          <Link to="/plans">Back to plans</Link>
+          <Link to="/plans">Back to history</Link>
         </Button>
       </div>
     );
   }
 
-  const stats = payload?.stats || {};
-  const groups = payload?.groups || [];
-  const unplaced = payload?.unplaced || [];
-  const barsSaved = Number(plan.baseline_bars || 0) - Number(plan.bars_used || 0);
-  const costSaved = Number(plan.baseline_cost || 0) - Number(plan.cost || 0);
+  const plan = data.plan;
+  const layout = data.layout;
+  const groups = layout?.optimized?.groups || [];
+  const unplaced = layout?.optimized?.unplaced || [];
+  const stats = layout?.optimized?.stats || {};
   const keepableBars = groups
     .flatMap((group) => group.bars || [])
     .filter((bar) => bar.keepable);
@@ -77,17 +89,17 @@ function PlanDetailPage() {
   return (
     <div>
       <PageHeader
-        eyebrow={plan.status === "committed" ? "Committed plan" : "Draft plan"}
+        eyebrow={plan.status === "committed" ? "Committed plan" : "Step 4 · Confirm"}
         title={plan.name}
         description={`${dateTime(plan.created_date)} · kerf ${plan.kerf} mm · keep offcuts from ${plan.min_offcut} mm${
-          plan.use_remnants ? " · remnants consumed first" : " · new stock only"
+          plan.use_remnants ? " · offcuts consumed first" : " · new stock only"
         }`}
         actions={
           <>
             <Button asChild variant="outline" size="sm" className="rounded-[2px] bg-card">
               <Link to="/compare/$planId" params={{ planId: plan.id }}>
                 <ArrowLeftRight className="mr-2 h-3.5 w-3.5" strokeWidth={2} />
-                Compare with naive
+                Compare with one-by-one
               </Link>
             </Button>
             {plan.status === "committed" ? (
@@ -95,18 +107,20 @@ function PlanDetailPage() {
                 <CheckCircle2 className="h-3.5 w-3.5" /> committed
               </span>
             ) : (
-              <ConfirmPlanDialog plan={plan} onCommitted={load} />
+              <ConfirmPlanDialog plan={plan} onCommitted={reload} />
             )}
           </>
         }
       />
+
+      <PlanSummary plan={plan} />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <StatTile
           label="Bars used"
           value={mm(plan.bars_used)}
           unit="bars"
-          hint={`${mm(stats.stock_bars)} new · ${mm(stats.remnant_bars)} remnant`}
+          hint={`${mm(plan.new_bars)} new · ${mm(plan.remnant_bars)} offcut`}
           emphasis
         />
         <StatTile
@@ -119,7 +133,7 @@ function PlanDetailPage() {
           label="Total offcut"
           value={mm(plan.offcut_mm)}
           unit="mm"
-          hint={`${mm(plan.piece_count)} pieces`}
+          hint={`${mm(plan.pieces_count)} pieces`}
         />
         <StatTile
           label="Keepable"
@@ -127,17 +141,12 @@ function PlanDetailPage() {
           unit="offcuts"
           hint={`≥ ${plan.min_offcut} mm`}
         />
+        <StatTile label="Material cost" value={money(plan.cost)} unit="AED" />
         <StatTile
-          label="Solver"
-          value={mm(plan.solver_ms)}
-          unit="ms"
-          hint={`${mm(payload?.nodes)} search nodes`}
-        />
-        <StatTile
-          label="Saved vs naive"
-          value={barsSaved === 0 ? "0" : mm(barsSaved)}
-          unit={barsSaved === 1 ? "bar" : "bars"}
-          hint={`${money(costSaved)} on material`}
+          label="Saved vs one-by-one"
+          value={mm(plan.saved_bars)}
+          unit={Number(plan.saved_bars) === 1 ? "bar" : "bars"}
+          hint={`${money(plan.saved_cost)} on material`}
         />
       </div>
 
@@ -145,14 +154,16 @@ function PlanDetailPage() {
         <span className="num text-[10px] uppercase tracking-wider text-muted-foreground">
           bought <span className="text-ink">{mm(plan.purchased_mm)} mm</span>
         </span>
+        {layout && (
+          <span className="num text-[10px] uppercase tracking-wider text-muted-foreground">
+            cut <span className="text-ink">{mm(stats.cut_mm)} mm</span>
+          </span>
+        )}
         <span className="num text-[10px] uppercase tracking-wider text-muted-foreground">
-          cut <span className="text-ink">{mm(stats.cut_mm)} mm</span>
+          one by one <span className="text-ink">{mm(plan.baseline_bars)} bars</span>
         </span>
         <span className="num text-[10px] uppercase tracking-wider text-muted-foreground">
-          cost <span className="text-ink">{money(plan.cost)}</span>
-        </span>
-        <span className="num text-[10px] uppercase tracking-wider text-muted-foreground">
-          naive <span className="text-ink">{mm(plan.baseline_bars)} bars</span>
+          solver <span className="text-ink">{mm(plan.solver_ms)} ms</span>
         </span>
       </div>
 
@@ -170,20 +181,30 @@ function PlanDetailPage() {
         </div>
       )}
 
-      <section className="mt-5 overflow-hidden rounded-[2px] border border-border bg-card">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2.5">
-          <span className="microlabel text-muted-foreground">Cutting plan · drawn to scale</span>
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.12em] text-muted-foreground">
-              <span className="h-2.5 w-2.5 bg-[#1F4E79]" /> cut
-              <span className="ml-2 h-2.5 w-2.5 bg-ink" /> kerf
-              <span className="ml-2 hatch h-2.5 w-2.5 bg-muted ring-1 ring-inset ring-ink/15" />{" "}
-              offcut
-            </span>
-          </div>
+      {data.layoutError ? (
+        <div className="mt-5">
+          <ErrorState
+            title="The cutting layout could not be read"
+            message={data.layoutError}
+            onRetry={reload}
+          />
         </div>
-        <PlanGroups groups={groups} kerf={Number(plan.kerf || 3)} />
-      </section>
+      ) : (
+        <section className="mt-5 overflow-hidden rounded-[2px] border border-border bg-card">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2.5">
+            <span className="microlabel text-muted-foreground">Cutting plan · drawn to scale</span>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.12em] text-muted-foreground">
+                <span className="h-2.5 w-2.5 bg-[#1F4E79]" /> cut
+                <span className="ml-2 h-2.5 w-2.5 bg-ink" /> kerf
+                <span className="ml-2 hatch h-2.5 w-2.5 bg-muted ring-1 ring-inset ring-ink/15" />{" "}
+                offcut
+              </span>
+            </div>
+          </div>
+          <PlanGroups groups={groups} kerf={Number(plan.kerf || 3)} />
+        </section>
+      )}
 
       <section className="mt-5 overflow-hidden rounded-[2px] border border-border bg-card">
         <div className="flex items-baseline justify-between border-b border-border px-4 py-2.5">
@@ -201,7 +222,7 @@ function PlanDetailPage() {
                 <span className="min-w-0 flex-1 truncate text-[12px] text-ink">{bar.material}</span>
                 <span className="num text-[12px] font-medium text-ink">{mm(bar.offcut_mm)} mm</span>
                 <span className="num w-24 text-right text-[10px] uppercase tracking-wider text-muted-foreground">
-                  {bar.source === "remnant" ? "from remnant" : "from new bar"}
+                  {bar.source === "remnant" ? "from offcut" : "from new bar"}
                 </span>
               </div>
             ))}
@@ -216,16 +237,14 @@ function PlanDetailPage() {
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-[2px] border border-border bg-card px-4 py-3">
         <p className="max-w-xl text-[11px] leading-relaxed text-muted-foreground">
           {plan.status === "committed"
-            ? "Committed: stock was reduced, remnants consumed and new offcuts logged."
-            : "This is a draft. Confirming it updates stock and the remnant inventory."}
+            ? "Committed: stock was reduced, offcuts consumed and new offcuts logged in the rack."
+            : "This is a draft. Confirming it takes the bars out of stock and logs the new offcuts."}
         </p>
         <div className="flex gap-2">
           <Button asChild variant="outline" size="sm" className="rounded-[2px]">
-            <Link to="/plans">All plans</Link>
+            <Link to="/plans">History</Link>
           </Button>
-          {plan.status !== "committed" && (
-            <ConfirmPlanDialog plan={plan} onCommitted={load} />
-          )}
+          {plan.status !== "committed" && <ConfirmPlanDialog plan={plan} onCommitted={reload} />}
         </div>
       </div>
     </div>

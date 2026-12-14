@@ -1,15 +1,20 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { ChevronDown, FileUp, Loader2, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ClipboardList, FileUp, Loader2, Plus, Trash2 } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
+import EmptyState from "@/components/EmptyState";
+import ErrorState from "@/components/ErrorState";
+import DemoWorkshopButton from "@/components/DemoWorkshopButton";
 import NewOrderDialog from "@/components/orders/NewOrderDialog";
 import { Button } from "@/components/ui/button";
 import { base44 } from "@/api/base44Client";
 import { importCuts } from "@/lib/server-fns";
+import { groupByOrder, loadAllCuts } from "@/lib/loadCuts";
 import { mm } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import useSafeLoad from "@/hooks/useSafeLoad";
 
 export const Route = createFileRoute("/_authed/orders")({
   component: OrdersPage,
@@ -67,50 +72,39 @@ function parseCsv(text) {
 }
 
 function OrdersPage() {
+  const navigate = useNavigate();
   const importFn = useServerFn(importCuts);
   const fileRef = useRef(null);
 
-  const [orders, setOrders] = useState([]);
-  const [cutsByOrder, setCutsByOrder] = useState({});
-  const [stock, setStock] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [showNew, setShowNew] = useState(false);
   const [importing, setImporting] = useState(false);
   const [expanded, setExpanded] = useState([]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    const [orderPage, stockList] = await Promise.all([
+  const loader = useCallback(async () => {
+    const [orderPage, stockList, cuts] = await Promise.all([
       base44.entities.Order.list({ sort: "-created_date", limit: 300 }),
       base44.entities.Stock.list(),
+      loadAllCuts(base44.entities.Cut),
     ]);
-    const orderList = orderPage?.items || [];
-    const ids = orderList.map((order) => order.id);
-    const cuts = ids.length
-      ? (await base44.entities.Cut.filter({ order_id: { $in: ids } }, { limit: 2000 })).items || []
-      : [];
-    const grouped = {};
-    for (const cut of cuts) {
-      if (!grouped[cut.order_id]) grouped[cut.order_id] = [];
-      grouped[cut.order_id].push(cut);
-    }
-    setOrders(orderList);
-    setCutsByOrder(grouped);
-    setStock(stockList || []);
-    setLoading(false);
+    return {
+      orders: orderPage?.items || [],
+      stock: stockList || [],
+      cutsByOrder: groupByOrder(cuts),
+    };
   }, []);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  const { data, loading, error, reload } = useSafeLoad(loader);
+
+  const orders = data?.orders || [];
+  const cutsByOrder = data?.cutsByOrder || {};
 
   const materials = useMemo(() => {
-    const set = new Set(stock.map((item) => item.material));
+    const set = new Set((data?.stock || []).map((item) => item.material));
     Object.values(cutsByOrder)
       .flat()
       .forEach((cut) => set.add(cut.material));
     return [...set].filter(Boolean).sort();
-  }, [stock, cutsByOrder]);
+  }, [data, cutsByOrder]);
 
   async function handleFile(event) {
     const file = event.target.files?.[0];
@@ -125,9 +119,9 @@ function OrdersPage() {
       }
       const result = await importFn({ data: { rows } });
       toast.success(`Imported ${result.cuts} cuts across ${result.orders} orders`);
-      await load();
-    } catch (error) {
-      toast.error(error?.message || "Import failed");
+      reload();
+    } catch (err) {
+      toast.error(err?.message || "Import failed");
     } finally {
       setImporting(false);
     }
@@ -137,14 +131,14 @@ function OrdersPage() {
     await base44.entities.Cut.deleteMany({ order_id: order.id });
     await base44.entities.Order.delete(order.id);
     toast.success("Order removed");
-    load();
+    reload();
   }
 
   async function toggleStatus(order) {
     await base44.entities.Order.update(order.id, {
       status: order.status === "open" ? "done" : "open",
     });
-    load();
+    reload();
   }
 
   const toggleOpen = (id) =>
@@ -153,9 +147,9 @@ function OrdersPage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Orders"
+        eyebrow="Step 2 · Orders"
         title="Cut lists"
-        description="Every order holds the finished lengths you need. CSV columns: order, material, length, quantity, label."
+        description="Tell us what you need: every order holds the finished lengths for one job. CSV columns: order, material, length, quantity, label."
         actions={
           <>
             <input
@@ -191,17 +185,28 @@ function OrdersPage() {
         }
       />
 
-      {loading ? (
+      {loading && !data ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" /> Loading orders…
         </div>
+      ) : error ? (
+        <ErrorState title="Orders could not load" message={error} onRetry={reload} />
       ) : !orders.length ? (
-        <div className="rounded-[2px] border border-dashed border-border bg-card px-6 py-14 text-center">
-          <h2 className="text-base font-semibold text-ink">No orders yet</h2>
-          <p className="mx-auto mt-1.5 max-w-md text-sm text-muted-foreground">
-            Add an order by hand, import a CSV cut list, or load the demo workshop from the planner.
-          </p>
-        </div>
+        <EmptyState
+          icon={ClipboardList}
+          title="No orders yet"
+          message="Add the pieces one job needs — a name and a few lengths is enough. You can also import a CSV cut list."
+        >
+          <Button
+            size="sm"
+            className="rounded-[2px] bg-ink text-paper hover:bg-ink/90"
+            onClick={() => setShowNew(true)}
+          >
+            <Plus className="mr-2 h-3.5 w-3.5" strokeWidth={2} />
+            Add your first order
+          </Button>
+          <DemoWorkshopButton onLoaded={reload} label="Try with sample workshop" />
+        </EmptyState>
       ) : (
         <div className="overflow-hidden rounded-[2px] border border-border bg-card">
           {orders.map((order) => {
@@ -290,11 +295,24 @@ function OrdersPage() {
         </div>
       )}
 
+      {!loading && !error && (
+        <div className="mt-4">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="rounded-[2px] text-[11px] text-muted-foreground hover:text-ink"
+            onClick={() => navigate({ to: "/" })}
+          >
+            Next: plan the cuts
+          </Button>
+        </div>
+      )}
+
       <NewOrderDialog
         open={showNew}
         onOpenChange={setShowNew}
         materials={materials}
-        onCreated={load}
+        onCreated={reload}
       />
     </div>
   );

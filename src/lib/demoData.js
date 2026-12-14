@@ -6,6 +6,7 @@ export const DEMO_STOCK = [
   { material: "Aluminium 6061 · 20×20", length: 6000, quantity: 12, price_per_unit: 31, location: "Rack A" },
   { material: "Aluminium 6061 · 20×20", length: 4000, quantity: 8, price_per_unit: 22, location: "Rack A" },
   { material: "Steel S235 · 30×30", length: 6000, quantity: 10, price_per_unit: 55, location: "Rack B" },
+  { material: "Steel S235 · 30×30", length: 4000, quantity: 6, price_per_unit: 38, location: "Rack B" },
   { material: "Stainless 304 · 20×20", length: 6000, quantity: 6, price_per_unit: 88, location: "Rack C" },
 ];
 

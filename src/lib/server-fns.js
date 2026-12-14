@@ -1,11 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
-import { naivePlan, optimize } from "@/lib/optimizer.server";
+import { commitPlanRecord, loadPlanLayout, runPlan } from "@/lib/plan-run.server";
 import { DEMO_ORDERS, DEMO_REMNANTS, DEMO_STOCK } from "@/lib/demoData";
-
-const planLabel = (orderCount, pieceCount) =>
-  `${orderCount} order${orderCount === 1 ? "" : "s"} · ${pieceCount} cuts`;
 
 export const runOptimization = createServerFn({ method: "POST" })
   .middleware([requireUser])
@@ -17,147 +14,26 @@ export const runOptimization = createServerFn({ method: "POST" })
       use_remnants: z.boolean(),
     }),
   )
-  .handler(async ({ data, context }) => {
-    const db = context.getBase44();
-
-    const orders = await db.entities.Order.filter({ id: { $in: data.order_ids } });
-    if (!orders.length) throw new Error("No orders selected");
-
-    const cutsPage = await db.entities.Cut.filter(
-      { order_id: { $in: data.order_ids } },
-      { limit: 2000 },
-    );
-    const orderCuts = cutsPage?.items || [];
-    const stock = await db.entities.Stock.list();
-    const remnants = data.use_remnants
-      ? await db.entities.Remnant.filter({ status: "available" })
-      : [];
-
-    const orderNames = new Map(orders.map((order) => [order.id, order.name]));
-    const cuts = orderCuts.map((cut) => ({
-      id: cut.id,
-      order_id: cut.order_id,
-      order_name: orderNames.get(cut.order_id) || cut.order_name || "Order",
-      material: cut.material,
-      length: cut.length,
-      quantity: cut.quantity,
-      label: cut.label,
-    }));
-
-    const optimized = optimize({
-      stock,
-      cuts,
-      remnants,
+  .handler(({ data, context }) =>
+    runPlan(context.getBase44(), {
+      orderIds: data.order_ids,
       kerf: data.kerf,
       minOffcut: data.min_offcut,
-      timeLimitMs: 2000,
-    });
-    const baseline = naivePlan({
-      stock,
-      cuts,
-      kerf: data.kerf,
-      minOffcut: data.min_offcut,
-    });
-
-    const plan = await db.entities.Plan.create({
-      name: planLabel(orders.length, optimized.stats.pieces),
-      status: "draft",
-      order_ids: data.order_ids,
-      kerf: data.kerf,
-      min_offcut: data.min_offcut,
-      use_remnants: data.use_remnants,
-      plan_data: JSON.stringify(optimized),
-      baseline_data: JSON.stringify(baseline),
-      bars_used: optimized.stats.bars,
-      baseline_bars: baseline.stats.bars,
-      cost: optimized.stats.cost,
-      baseline_cost: baseline.stats.cost,
-      yield_pct: optimized.stats.yield_pct,
-      baseline_yield_pct: baseline.stats.yield_pct,
-      offcut_mm: optimized.stats.offcut_mm,
-      baseline_offcut_mm: baseline.stats.offcut_mm,
-      purchased_mm: optimized.stats.purchased_mm,
-      baseline_purchased_mm: baseline.stats.purchased_mm,
-      keepable_offcuts: optimized.stats.keepable_offcuts,
-      solver_ms: optimized.stats.solver_ms,
-      piece_count: optimized.stats.pieces,
-    });
-
-    return { plan_id: plan.id };
-  });
+      useRemnants: data.use_remnants,
+    }),
+  );
 
 export const commitPlan = createServerFn({ method: "POST" })
   .middleware([requireUser])
   .validator(z.object({ plan_id: z.string(), location: z.string().max(80).optional() }))
-  .handler(async ({ data, context }) => {
-    const db = context.getBase44();
-    const plan = await db.entities.Plan.get(data.plan_id);
-    if (plan.status === "committed") return { ok: true, already: true };
+  .handler(({ data, context }) =>
+    commitPlanRecord(context.getBase44(), data.plan_id, data.location || "Rack"),
+  );
 
-    const payload = JSON.parse(plan.plan_data || "{}");
-    const bars = (payload.groups || []).flatMap((group) => group.bars);
-
-    const decrements = new Map();
-    const consumedRemnants = [];
-    const newRemnants = [];
-
-    for (const bar of bars) {
-      if (bar.source === "remnant") {
-        if (bar.remnant_id) consumedRemnants.push(bar.remnant_id);
-      } else if (bar.stock_id && bar.from_stock) {
-        decrements.set(bar.stock_id, (decrements.get(bar.stock_id) || 0) + 1);
-      }
-      if (bar.offcut_mm >= plan.min_offcut) {
-        newRemnants.push({
-          material: bar.material,
-          length: bar.offcut_mm,
-          location: data.location || "Rack",
-          status: "available",
-          plan_id: plan.id,
-          note: `Cut from ${bar.code} (${bar.source === "remnant" ? "remnant" : "new bar"})`,
-        });
-      }
-    }
-
-    if (decrements.size) {
-      const stock = await db.entities.Stock.list();
-      const patches = [];
-      for (const item of stock) {
-        const used = decrements.get(item.id);
-        if (!used) continue;
-        patches.push({
-          id: item.id,
-          quantity: Math.max(0, Number(item.quantity || 0) - used),
-        });
-      }
-      if (patches.length) await db.entities.Stock.bulkUpdate(patches);
-    }
-
-    if (consumedRemnants.length) {
-      await db.entities.Remnant.updateMany(
-        { id: { $in: consumedRemnants } },
-        { $set: { status: "consumed" } },
-      );
-    }
-
-    if (newRemnants.length) await db.entities.Remnant.bulkCreate(newRemnants);
-
-    if (plan.order_ids?.length) {
-      await db.entities.Order.updateMany(
-        { id: { $in: plan.order_ids } },
-        { $set: { status: "done" } },
-      );
-    }
-
-    await db.entities.Plan.update(plan.id, { status: "committed" });
-
-    return {
-      ok: true,
-      remnants_saved: newRemnants.length,
-      remnants_consumed: consumedRemnants.length,
-      bars_taken: [...decrements.values()].reduce((a, b) => a + b, 0),
-    };
-  });
+export const getPlanLayout = createServerFn({ method: "GET" })
+  .middleware([requireUser])
+  .validator(z.object({ plan_id: z.string() }))
+  .handler(({ data, context }) => loadPlanLayout(context.getBase44(), data.plan_id));
 
 export const loadDemoData = createServerFn({ method: "POST" })
   .middleware([requireUser])
@@ -206,7 +82,7 @@ export const loadDemoData = createServerFn({ method: "POST" })
     }
     if (cuts.length) await db.entities.Cut.bulkCreate(cuts);
 
-    return { orders: byName.size, cuts: cuts.length };
+    return { orders: byName.size, cuts: cuts.length, stock: DEMO_STOCK.length };
   });
 
 export const importCuts = createServerFn({ method: "POST" })

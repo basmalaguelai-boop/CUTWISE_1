@@ -1,59 +1,67 @@
-import { useEffect, useState } from "react";
+import { useCallback } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowUpRight, Loader2 } from "lucide-react";
+import { ArrowUpRight, LayoutList, Loader2 } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
+import EmptyState from "@/components/EmptyState";
+import ErrorState from "@/components/ErrorState";
+import { Button } from "@/components/ui/button";
 import { base44 } from "@/api/base44Client";
 import { dateTime, mm, money } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import useSafeLoad from "@/hooks/useSafeLoad";
 
 export const Route = createFileRoute("/_authed/plans/")({
-  component: PlansPage,
-  head: () => ({ meta: [{ title: "Plans · CUTWISE" }] }),
+  component: HistoryPage,
+  head: () => ({ meta: [{ title: "History · CUTWISE" }] }),
 });
 
-function PlansPage() {
-  const [plans, setPlans] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    base44.entities.Plan.list({ sort: "-created_date", limit: 60 })
-      .then((page) => setPlans(page?.items || []))
-      .finally(() => setLoading(false));
+function HistoryPage() {
+  const loader = useCallback(async () => {
+    const page = await base44.entities.Plan.list({ sort: "-created_date", limit: 60 });
+    return page?.items || [];
   }, []);
+
+  const { data, loading, error, reload } = useSafeLoad(loader);
+  const plans = data || [];
 
   return (
     <div>
       <PageHeader
-        eyebrow="Plans"
+        eyebrow="Step 5 · History"
         title="Cutting history"
-        description="Every optimization run is kept with both its naive and optimized result, so you can see what the solver actually saved."
+        description="Every optimization run is kept with both its one-by-one and optimized result, so you can see what the solver actually saved."
       />
 
-      {loading ? (
+      {loading && !data ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" /> Loading plans…
         </div>
+      ) : error ? (
+        <ErrorState title="History could not load" message={error} onRetry={reload} />
       ) : !plans.length ? (
-        <div className="rounded-[2px] border border-dashed border-border bg-card px-6 py-14 text-center">
-          <h2 className="text-base font-semibold text-ink">No plans yet</h2>
-          <p className="mx-auto mt-1.5 max-w-md text-sm text-muted-foreground">
-            Run the optimizer from the planner and the cutting plan lands here.
-          </p>
-        </div>
+        <EmptyState
+          icon={LayoutList}
+          title="No plans yet"
+          message="Run the optimizer and the cutting plan lands here, with its savings against cutting each order on its own."
+        >
+          <Button asChild size="sm" className="rounded-[2px] bg-ink text-paper hover:bg-ink/90">
+            <Link to="/">Plan some cuts</Link>
+          </Button>
+        </EmptyState>
       ) : (
         <div className="overflow-hidden rounded-[2px] border border-border bg-card">
           <div className="hidden grid-cols-[minmax(0,1fr)_110px_110px_120px_120px_100px_28px] gap-3 border-b border-border px-4 py-2 md:grid">
             <span className="microlabel text-muted-foreground">Plan</span>
             <span className="microlabel text-right text-muted-foreground">Bars</span>
-            <span className="microlabel text-right text-muted-foreground">vs naive</span>
+            <span className="microlabel text-right text-muted-foreground">Saved</span>
             <span className="microlabel text-right text-muted-foreground">Yield</span>
             <span className="microlabel text-right text-muted-foreground">Cost</span>
             <span className="microlabel text-center text-muted-foreground">Status</span>
             <span />
           </div>
           {plans.map((plan) => {
-            const barsSaved = Number(plan.baseline_bars || 0) - Number(plan.bars_used || 0);
-            const costSaved = Number(plan.baseline_cost || 0) - Number(plan.cost || 0);
+            const barsSaved = Number(plan.saved_bars ?? 0);
+            const costSaved = Number(plan.saved_cost ?? 0);
             return (
               <Link
                 key={plan.id}
@@ -76,7 +84,7 @@ function PlansPage() {
                     barsSaved > 0 ? "text-emerald-700" : "text-muted-foreground",
                   )}
                 >
-                  {barsSaved === 0 ? "—" : `${mm(barsSaved)} fewer`}
+                  {barsSaved > 0 ? `${mm(barsSaved)} fewer` : "—"}
                 </div>
                 <div className="num hidden text-right text-[12px] text-muted-foreground md:block">
                   {Number(plan.yield_pct || 0).toFixed(1)}%

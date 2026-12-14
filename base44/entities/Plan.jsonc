@@ -23,6 +23,18 @@
         "type": "string"
       }
     },
+    "orders_count": {
+      "type": "number",
+      "description": "Orders included in this plan"
+    },
+    "cuts_count": {
+      "type": "number",
+      "description": "Cut rows across the selected orders"
+    },
+    "pieces_count": {
+      "type": "number",
+      "description": "Individual pieces planned"
+    },
     "kerf": {
       "type": "number"
     },
@@ -32,11 +44,9 @@
     "use_remnants": {
       "type": "boolean"
     },
-    "plan_data": {
-      "type": "string"
-    },
-    "baseline_data": {
-      "type": "string"
+    "plan_file_url": {
+      "type": "string",
+      "description": "Public URL of the stored JSON layout (bars, cuts, offcuts)"
     },
     "bars_used": {
       "type": "number"
@@ -44,10 +54,16 @@
     "baseline_bars": {
       "type": "number"
     },
+    "saved_bars": {
+      "type": "number"
+    },
     "cost": {
       "type": "number"
     },
     "baseline_cost": {
+      "type": "number"
+    },
+    "saved_cost": {
       "type": "number"
     },
     "yield_pct": {
@@ -71,16 +87,22 @@
     "keepable_offcuts": {
       "type": "number"
     },
-    "solver_ms": {
+    "new_bars": {
       "type": "number"
     },
-    "piece_count": {
+    "remnant_bars": {
+      "type": "number"
+    },
+    "baseline_new_bars": {
+      "type": "number"
+    },
+    "solver_ms": {
       "type": "number"
     }
   },
   "required": [
     "name",
-    "plan_data"
+    "plan_file_url"
   ],
   "rls": {
     "read": {
